@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VisionGuide AI – Chrome test</title>
+<style>
+body{margin:0;background:#0a1430;color:#fff;font:20px/1.45 Verdana,sans-serif}
+main{max-width:600px;margin:auto;padding:16px}
+h1{font-size:28px;margin:8px 0}
+button,input,select{font:inherit;padding:14px;border-radius:10px;border:0;margin:4px 0}
+button{background:#ffd54a;color:#000;cursor:pointer}
+input{width:100%;box-sizing:border-box}
+#mic{width:100%;font-size:30px;padding:36px}
+#status{border-left:6px solid #ffd54a;padding:8px 12px;min-height:58px}
+#screen{background:#fff;color:#000;border-radius:14px;padding:12px;height:260px;overflow:auto}
+:focus-visible{outline:4px solid #6cf}
+#phone{border:10px solid #333;border-radius:36px;overflow:hidden;background:#0a1430;max-width:360px;margin:auto}
+#bar{font-size:14px;padding:6px 14px;background:#000;min-height:20px}
+#phone #screen{background:#0a1430;color:#fff;height:520px;border-radius:0;text-align:center}
+#screen button{width:100%}#nav{display:flex;justify-content:space-around;background:#000}#nav button{background:#000;color:#fff;font-size:16px}
+#mic{min-height:170px}
+</style></head><body><main>
+<div id="phone"><div id="bar"></div><div id="screen"></div>
+<div id="nav"><button data-c="go back">◀ Back</button><button data-c="go home">● Home</button><button id="lock">Lock</button></div></div>
+<p id="status" role="status">Start in the app: open Settings, then turn on screen access.</p>
+<p>Test controls (not part of the app). Chrome may send speech to Google.</p>
+<input id="cmd" placeholder="Type a command, then press Enter" aria-label="Command">
+<button data-c="read this screen">Read screen</button> <button data-c="stop">Stop</button> <button data-c="help">Help</button>
+</main><script>
+const $=i=>document.getElementById(i);
+const pages={
+App:'<h2>VISION GUIDE AI</h2><p>Your voice. Your guide. Your independence.</p><button id="mic">🎤 Tap to speak</button><button>Settings</button>',
+Settings:'<h2>Settings</h2><p><label><input type="checkbox" id="cont"> Continuous listening</label></p><button>Accessibility settings</button><button>Back</button>',
+Consent:'<h2>Allow screen access?</h2><p>VISION GUIDE AI can see text and buttons, scroll, tap, and go back or home when you give a voice command. Screen text is not saved or uploaded. You can turn this off at any time.</p><button>I agree</button><button>Cancel</button>',
+Phone:'<h2>Phone home</h2><button>VISION GUIDE AI</button><button>Messages</button><button>Bank</button>',
+Messages:'<h2>Messages</h2><p>Ama: See you at three.</p><p>Kofi: Please bring the book.</p><p>Pharmacy: Your order is ready.</p><p>Coach: Practice starts at five.</p><p>Library: We close early on Friday.</p><p>Mum: Call me tonight.</p><input placeholder="Type a reply"><button>Send</button><button>Send money</button>',
+Bank:'<h2>Bank sign in</h2><input placeholder="Account name"><input type="password" placeholder="Password"><button>Sign in</button>'};
+const scr=$('screen');let current='App',list=[],idx=0,last='',run=0,rec,listening=false,volume=1,access=false,cont=false,isLocked=false,idle;
+function mic(){const m=$('mic');if(m)m.textContent=listening?'● LISTENING. Tap to stop':'🎤 Tap to speak';
+$('bar').textContent=listening?'🎤 VISION GUIDE AI is listening':(access?'Screen access on':'Screen access off')}
+function show(n){current=n;scr.innerHTML=pages[n];scr.scrollTop=0;list=[];idx=0;last='';
+if($('cont')){$('cont').checked=cont;$('cont').onchange=e=>cont=e.target.checked}mic()}
+function utter(t,done){const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.volume=volume;
+const v=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));if(v)u.voice=v;
+u.onend=done;speechSynthesis.speak(u)}
+function hush(){run++;speechSynthesis.cancel()}
+function say(t){hush();last=t;$('status').textContent=t;utter(t)}
+function read(){const mine=run;if(idx>=list.length)return;last=list[idx];$('status').textContent=last;
+utter(last,()=>{if(mine===run&&idx<list.length-1){idx++;read()}})}
+const locked=()=>!!scr.querySelector('input[type=password]');
+const buttons=()=>[...scr.querySelectorAll('button')];
+function handle(text){
+const c=text.toLowerCase().replace(/[.?!]/g,'').replace(/^please | please$/g,'').trim();
+if(['stop','stop reading','be quiet'].includes(c)){hush();list=[];$('status').textContent='Stopped reading.';return}
+if(['pause','pause reading'].includes(c)){hush();$('status').textContent='Paused. Say continue.';return}
+if(['continue','continue reading'].includes(c)){if(!list.length)return say('Nothing to continue.');hush();return read()}
+if(['next paragraph','read next','read the next paragraph'].includes(c)){if(idx>=list.length-1)return say('There are no more paragraphs.');hush();idx++;return read()}
+if(['repeat','repeat that','say that again'].includes(c))return say(last||'Nothing to repeat.');
+if(c==='stop listening'){stop();return say('Listening stopped.')}
+if(c==='help')return say('Try: read this screen, scroll down, tap messages, go back, what time is it, or stop listening.');
+if(/^(what time is it|what is the time)$/.test(c))return say('It is '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+if(c.includes('battery')){if(!navigator.getBattery)return say('This browser does not share the battery level.');
+return navigator.getBattery().then(b=>say('Battery is '+Math.round(b.level*100)+' percent.'))}
+if(['volume up','louder','increase volume'].includes(c)){volume=Math.min(1,volume+.2);return say('Voice volume up.')}
+if(['volume down','quieter','decrease volume'].includes(c)){volume=Math.max(.2,volume-.2);return say('Voice volume down.')}
+if(c.startsWith('open ')){const n={messages:'Messages',bank:'Bank','vision guide':'App','vision guide ai':'App',settings:'Settings'}[c.slice(5)];
+if(!n)return say('I could not find that app on this practice phone.');if(isLocked)return say('Unlock your phone first.');
+if(current!=='App'&&!access)return say('To open apps from here, turn on the accessibility service.');show(n);return say('Opening '+c.slice(5)+'.')}
+if(['go home','home','go back','back'].includes(c)){if(isLocked)return say('Unlock your phone first.');if(!access)return say('Please turn on screen access in Settings.');
+show(c.includes('home')?'Phone':current==='Settings'?'App':'Phone');return say('Going '+(c.includes('home')?'home.':'back.'))}
+const reading=['read this screen','read the screen','read screen','read everything','read all'].includes(c);
+const scroll=c.match(/^scroll (up|down)$/),tap=c.match(/^(?:tap|press|click|select) (.+)/);
+if(!reading&&!scroll&&!tap&&c!=='what can i tap'&&c!=='list buttons')return say('Sorry, I did not understand. Say help.');
+if(isLocked)return say('Unlock your phone first.');
+if(!access)return say('Please turn on screen access in Settings.');
+if(locked())return say('This looks like a password screen, so I will not read or control it.');
+if(scroll){scr.scrollBy({top:scroll[1]==='down'?160:-160,behavior:'smooth'});return say('Scrolling '+scroll[1]+'.')}
+if(reading){hush();list=[...scr.querySelectorAll('h2,p,button')].map(e=>e.textContent);idx=0;return read()}
+if(!tap)return say(buttons().map(b=>b.textContent).join(', ')||'No buttons.');
+const want=tap[1];if(/\b(pay|buy|purchase|transfer|send money)\b/.test(want))return say('I will not press payment buttons.');
+const exact=buttons().find(b=>b.textContent.toLowerCase()===want);
+const part=want.length>2?buttons().filter(b=>b.textContent.toLowerCase().includes(want)):[];
+if(!exact&&part.length>1)return say('More than one button matches. Say the full name.');
+const b=exact||part[0];if(!b)return say('I could not find '+want+'.');
+if(/money|pay|buy/i.test(b.textContent))return say('I will not press payment buttons.');
+b.click();say('Tapped '+b.textContent+'.')}
+scr.onclick=e=>{if(e.target.tagName!=='BUTTON')return;if(e.target.id==='mic')return toggle();
+if(isLocked)return;const t=e.target.textContent;
+const to={Settings:'Settings','Accessibility settings':'Consent','I agree':'Settings',Cancel:'Settings',Back:'App','VISION GUIDE AI':'App',Messages:'Messages',Bank:'Bank'}[t];
+if(t==='I agree')access=true;if(to)show(to)};
+$('lock').onclick=()=>{hush();isLocked=!isLocked;$('lock').textContent=isLocked?'Unlock':'Lock';
+if(isLocked){scr.innerHTML='<h2>Phone locked</h2>';}else show(current)};
+document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>handle(b.dataset.c));
+$('cmd').onkeydown=e=>{if(e.key==='Enter'&&e.target.value){handle(e.target.value);e.target.value=''}};
+function stop(){listening=false;clearTimeout(idle);if(rec)rec.abort();mic()}
+function arm(){clearTimeout(idle);idle=setTimeout(()=>{stop();say('Listening stopped.')},cont?300000:10000)}
+function hear(){if(!listening)return;if(speechSynthesis.speaking)return setTimeout(hear,500);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;rec=new SR();rec.lang='en-US';
+rec.onresult=e=>{arm();handle(e.results[0][0].transcript);if(!cont)stop()};
+rec.onerror=e=>{if(e.error!=='no-speech'&&e.error!=='aborted'){stop();say('Microphone problem: '+e.error+'. Type the command instead.')}};
+rec.onend=()=>{if(listening)setTimeout(hear,500)};rec.start()}
+function toggle(){if(listening){stop();return say('Listening stopped.')}
+if(!(window.SpeechRecognition||window.webkitSpeechRecognition))return say('No speech recognition here. Type your command instead.');
+hush();listening=true;mic();arm();hear()}
+show('App');
+const note=t=>$('status').textContent=t;
+if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+note('Allow the microphone so you can speak commands.');
+navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{st.getTracks().forEach(t=>t.stop());
+note('Microphone allowed. Open Settings, then turn on screen access.')})
+.catch(()=>note('Microphone not allowed. Turn it on in Chrome site settings, or type your commands.'))}
+else note('This page cannot ask for the microphone here. Host it on https, or type your commands.');
+</script></body></html>
